@@ -48,7 +48,17 @@
               "size": {
                 "weight": 1
               },
-              "min": 120
+              "min": 90
+            },
+            {
+              "id": "system",
+              "type": "block",
+              "content": {
+                "mod": "office-system"
+              },
+              "size": {
+                "px": 299
+              }
             }
           ]
         },
