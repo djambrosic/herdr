@@ -184,6 +184,7 @@
     }
   ],
   "background": "canvas",
+  "theme": "cindervane",
   "terminal_padding": [
     14,
     12
