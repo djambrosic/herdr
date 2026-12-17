@@ -32,4 +32,10 @@ while IFS= read -r file; do
   echo "copied $file"
 done < <(cd "$repository" && find layouts themes mods keys.json settings.json programs.json -type f | sort)
 
+# On a Mac the system monitor needs macmon for the graphics load and the temperatures.
+if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null && ! command -v macmon >/dev/null; then
+  echo "installing macmon for the system monitor"
+  brew install --quiet macmon
+fi
+
 echo "done. Switch to the office layout with: herdr-app do layout.switch '{\"name\":\"office\"}'"

@@ -1,5 +1,5 @@
 // A pixel-art monitor in the sidebar. Its screen shows how hard this computer works: processor,
-// graphics, memory and every core, refreshed every two seconds. The monitor is one image drawn on an
+// graphics, memory and every core, refreshed every two seconds, on Linux and on a Mac. The monitor is one image drawn on an
 // art-pixel grid and shown at a whole-number scale, so its pixels stay square; the readings are real
 // text laid over its screen, so they stay sharp, in the theme's colours.
 
@@ -7,6 +7,7 @@ import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, settings, theme, window } from "herdr";
 import { createLinuxSampler } from "./linux.js";
+import { createMacSampler } from "./mac.js";
 import { coreWarnings, warnings } from "./readings.js";
 
 const REFRESH_MILLISECONDS = 2000;
@@ -22,6 +23,8 @@ const SMALLEST_SCALE = 2;
 
 const PANEL_MARGIN = 8;
 const SCREEN_PADDING = 6;
+
+const SAMPLERS = { linux: createLinuxSampler, macos: createMacSampler };
 
 // Sizes below are in screen pixels at the largest scale; a smaller scale shrinks them with the monitor.
 const SEGMENT_WIDTH = 5;
@@ -50,6 +53,7 @@ const CORE_LABEL_WIDTH = 24;
 const CORE_VALUE_WIDTH = 34;
 const CORE_COLUMN_GAP = 10;
 const CORES_TOP = 4;
+const HINT_TEXT = 11;
 const GAP = 5;
 
 const DASH = "—";
@@ -76,7 +80,8 @@ export default class System extends View {
     this.panelWidth = 320;
     // Side effects stay off while `herdr-app check` loads the mod.
     if (checking()) return;
-    this.sample = window()?.platform === "linux" ? createLinuxSampler() : async () => NO_READINGS;
+    const createSampler = SAMPLERS[window()?.platform];
+    this.sample = createSampler ? createSampler() : async () => NO_READINGS;
     cx.timer.every(REFRESH_MILLISECONDS, async (asyncContext) => {
       try {
         this.readings = await this.sample();
@@ -164,7 +169,9 @@ export default class System extends View {
         div().w(this.sized(MEMORY_WIDTH)).flex_none().text_color(warns.memory ? t.blocked : t.foreground).child(memoryText),
         this.bar(t, readings.memoryPercent, warns.memory, memorySegments, 10),
       ]))
-      .when(readings.corePercents.length > 0, (element) => element.child(this.cores(t, coreSegments)));
+      .when(readings.corePercents.length > 0, (element) => element.child(this.cores(t, coreSegments)))
+      // What to install for the readings that are missing, once and small.
+      .when(Boolean(readings.hint), (element) => element.child(div().pt(this.sized(CORES_TOP)).text_size(this.sized(HINT_TEXT)).text_color(t.dim).child(readings.hint)));
   }
 
   render() {

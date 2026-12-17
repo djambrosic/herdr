@@ -1,5 +1,6 @@
-// Pure parsing of what Linux's /proc and /sys files contain. No Herdr imports, so `node --test`
-// can check it against saved copies of the real files.
+// Pure parsing of what Linux's /proc and /sys files contain, and of what macmon, top and vm_stat
+// print on a Mac. No Herdr imports, so `node --test` can check it against saved copies of the real
+// output.
 
 // The numbers on the aggregate "cpu" line of /proc/stat: user, nice, system, idle, iowait, irq,
 // softirq, steal. Guest time is already counted inside user, so it is left out.
@@ -95,4 +96,65 @@ export function warnings(readings) {
 export function cpuPercent(previousStat, currentStat) {
   if (!previousStat || !currentStat) return null;
   return percentBetween(aggregateLine(previousStat), aggregateLine(currentStat));
+}
+
+const BYTES_PER_GIGABYTE = 1024 * 1024 * 1024;
+
+const ratioPercent = (ratio) => (Number.isFinite(ratio) ? Math.round(ratio * 100) : null);
+const wholeDegrees = (value) => (Number.isFinite(value) ? Math.round(value) : null);
+
+function memoryFromBytes(used, total) {
+  if (!Number.isFinite(used) || !(total > 0)) return null;
+  return {
+    usedGigabytes: oneDecimal(used / BYTES_PER_GIGABYTE),
+    totalGigabytes: oneDecimal(total / BYTES_PER_GIGABYTE),
+    percent: Math.round((used / total) * 100),
+  };
+}
+
+// One sample of `macmon pipe`, a line of JSON. Percents are the share of time busy ("active"), as
+// on Linux and in top; macmon's own usage figure also scales by clock speed, so a slowed-down core
+// that is busy all the time would look half idle. Cores are the efficiency ones first, then the
+// performance ones.
+export function macmonReadings(text) {
+  let sample;
+  try {
+    sample = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof sample !== "object" || sample === null) return null;
+  const cores = [...(sample.ecpu_cores ?? []), ...(sample.pcpu_cores ?? [])];
+  const memoryReading = memoryFromBytes(sample.memory?.ram_usage, sample.memory?.ram_total);
+  return {
+    cpuPercent: ratioPercent(sample.cpu_active_ratio),
+    corePercents: cores.map((core) => ratioPercent(core?.active_ratio)),
+    cpuTemperature: wholeDegrees(sample.temp?.cpu_temp_avg),
+    gpuPercent: ratioPercent(sample.gpu_active_ratio),
+    gpuTemperature: wholeDegrees(sample.temp?.gpu_temp_avg),
+    memory: memoryReading,
+    memoryPercent: memoryReading?.percent ?? null,
+  };
+}
+
+// `top -l 2` prints two samples; the first one counts from boot, so only the last is current.
+export function topCpuPercent(text) {
+  const idle = [...(text ?? "").matchAll(/^CPU usage:.*?([\d.]+)% idle/gm)].at(-1)?.[1];
+  return idle === undefined ? null : Math.round(100 - Number(idle));
+}
+
+function vmStatPages(vmStat, label) {
+  const match = vmStat.match(new RegExp(`^${label}:\\s+(\\d+)`, "m"));
+  return match ? Number(match[1]) : null;
+}
+
+// Used is what Activity Monitor counts too: pages in active use, wired pages the system keeps, and
+// what the compressor holds. Inactive pages are left out, because the system can take them back.
+export function vmStatMemory(vmStat, memsize) {
+  const pageSize = Number(vmStat?.match(/page size of (\d+) bytes/)?.[1]);
+  if (!pageSize) return null;
+  const pages = ["Pages active", "Pages wired down", "Pages occupied by compressor"].map((label) => vmStatPages(vmStat, label));
+  if (pages.includes(null)) return null;
+  const used = pages.reduce((sum, count) => sum + count, 0) * pageSize;
+  return memoryFromBytes(used, Number.parseInt(memsize ?? "", 10));
 }

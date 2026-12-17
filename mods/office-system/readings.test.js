@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import * as readingsModule from "./readings.js";
-import { coreWarnings, corePercents, cpuPercent, findSensorDirectory, gpuPercent, memory, temperatureCelsius, warnings } from "./readings.js";
+import { coreWarnings, corePercents, cpuPercent, findSensorDirectory, gpuPercent, macmonReadings, memory, topCpuPercent, vmStatMemory, temperatureCelsius, warnings } from "./readings.js";
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
@@ -91,4 +91,41 @@ test("a core warns at 90 percent and not at 89, and an unknown core never warns"
 test("a reading that is unknown never warns", () => {
   const unknown = { cpuPercent: null, cpuTemperature: null, gpuPercent: null, gpuTemperature: null, memoryPercent: null };
   assert.deepEqual(Object.values(warnings(unknown)).filter(Boolean), []);
+});
+
+test("a macmon sample gives the busy share of cpu, gpu and every core, memory and both temperatures", () => {
+  assert.deepEqual(macmonReadings(fixture("macmon-pipe.json")), {
+    cpuPercent: 11,
+    corePercents: [16, 7, 19, 2, 0, 1, 17, 16, 14, 14],
+    cpuTemperature: 31,
+    gpuPercent: 11,
+    gpuTemperature: 30,
+    memory: { usedGigabytes: 14.1, totalGigabytes: 24, percent: 59 },
+    memoryPercent: 59,
+  });
+});
+
+test("without macmon, cpu percent is everything but idle on top's last CPU usage line", () => {
+  assert.equal(topCpuPercent(fixture("top.txt")), 6);
+});
+
+test("without macmon, memory used is active, wired and compressor pages from vm_stat, out of hw.memsize", () => {
+  assert.deepEqual(vmStatMemory(fixture("vm_stat.txt"), fixture("hw.memsize.txt")), { usedGigabytes: 12.6, totalGigabytes: 24, percent: 52 });
+});
+
+test("empty or broken macmon output gives no readings instead of an error", () => {
+  for (const output of ["", "\n", "{\"cpu_active", "not json", "null"]) assert.equal(macmonReadings(output), null, JSON.stringify(output));
+});
+
+test("a reading missing from a macmon sample is unknown, the others still filled in", () => {
+  const sample = JSON.parse(fixture("macmon-pipe.json"));
+  delete sample.temp;
+  delete sample.gpu_active_ratio;
+  delete sample.pcpu_cores;
+  const readings = macmonReadings(JSON.stringify(sample));
+  assert.equal(readings.cpuPercent, 11);
+  assert.equal(readings.cpuTemperature, null);
+  assert.equal(readings.gpuTemperature, null);
+  assert.equal(readings.gpuPercent, null);
+  assert.deepEqual(readings.corePercents, [16, 7, 19, 2, 0, 1]);
 });
